@@ -7,8 +7,9 @@ import sys
 import termios
 import time
 import tty
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from typing import Any, Callable, Iterator, Optional, Union
+from typing import Any
 
 from rich.align import Align
 from rich.box import ROUNDED
@@ -50,7 +51,7 @@ class UI:
     def __init__(self, config: Config):
         self.config = config
         self.console = Console(color_system="auto", force_terminal=True)
-        self._redraw_fn: Optional[Callable[[], None]] = None
+        self._redraw_fn: Callable[[], None] | None = None
         self._setup_resize_handler()
 
     def _setup_resize_handler(self) -> None:
@@ -78,7 +79,7 @@ class UI:
 
     def _create_panel(
         self,
-        content: Union[str, Any],
+        content: str | Any,
         subtitle: str = "",
         border_style: str = "dim",
         title: str = "",
@@ -192,7 +193,7 @@ class UI:
             except OSError:
                 pass
 
-    def show_progress(self, duration: int, mic_level: Optional[float] = None):
+    def show_progress(self, duration: int, mic_level: float | None = None):
         """Show recording progress with countdown."""
         lang = self.config.ui_language
         lang_label = get_language_label(self.config.language, lang)
@@ -335,7 +336,7 @@ class UI:
         finally:
             self._redraw_fn = None
 
-    def show_model_selector(self) -> Optional[str]:
+    def show_model_selector(self) -> str | None:
         """Show model selector and return selected model size."""
         lang = self.config.ui_language
         current = self.config.model_size
@@ -381,7 +382,7 @@ class UI:
         finally:
             self._redraw_fn = None
 
-    def show_language_selector(self) -> Optional[str]:
+    def show_language_selector(self) -> str | None:
         """Show language selector and return selected language code."""
         lang = self.config.ui_language
 
@@ -414,7 +415,7 @@ class UI:
         finally:
             self._redraw_fn = None
 
-    def show_reading_speed_selector(self) -> Optional[int]:
+    def show_reading_speed_selector(self) -> int | None:
         """Show reading speed selector and return selected WPM or None."""
         lang = self.config.ui_language
         current = self.config.words_per_minute
@@ -469,7 +470,7 @@ class UI:
         finally:
             self._redraw_fn = None
 
-    def _prompt_reading_speed_custom(self) -> Optional[int]:
+    def _prompt_reading_speed_custom(self) -> int | None:
         """Prompt for custom reading speed input."""
         lang = self.config.ui_language
         try:
@@ -486,7 +487,7 @@ class UI:
             pass
         return None
 
-    def prompt_duration(self) -> Optional[int]:
+    def prompt_duration(self) -> int | None:
         """Prompt for duration input."""
         lang = self.config.ui_language
         try:
@@ -539,7 +540,7 @@ class UI:
         except (EOFError, KeyboardInterrupt):
             return "s"
 
-    def prompt_transcription_path(self) -> Optional[str]:
+    def prompt_transcription_path(self) -> str | None:
         """Prompt for a destination path for the latest transcription."""
         lang = self.config.ui_language
         try:
@@ -559,7 +560,8 @@ class UI:
             self.console.print(
                 f"[{COLOR_SUCCESS}]{get_text('copied', self.config.ui_language)}[/{COLOR_SUCCESS}]"
             )
-        except Exception:
+        # Clipboard backends must not interrupt the menu on failure.
+        except Exception:  # noqa: BLE001
             self.console.print(
                 f"[{COLOR_ERROR}]Error: Clipboard not available. "
                 f"Install 'wl-clipboard' (Wayland) or 'xclip' (X11).[/]"
@@ -623,7 +625,7 @@ class UI:
         page: int = 0,
         per_page: int = 5,
         is_offline: bool = False,
-    ) -> Optional[int]:
+    ) -> int | None:
         """Show lesson selection menu with pagination.
 
         Args:
@@ -642,7 +644,7 @@ class UI:
         lang = self.config.ui_language
 
         if not lessons:
-            content = (
+            empty_content = (
                 f"\n  [bold yellow]{get_text('lessons_no_cached', lang)}[/bold yellow]\n\n"
                 f"  [dim][R] Refresh | [0] {get_text('menu_back', lang)}[/dim]\n"
             )
@@ -651,7 +653,7 @@ class UI:
                 self.console.print()
                 self.console.print(
                     self._create_panel(
-                        content,
+                        empty_content,
                         border_style="yellow",
                         title=get_text("lessons_title", lang),
                     )
@@ -745,7 +747,7 @@ class UI:
         finally:
             self._redraw_fn = None
 
-    def show_level_selector(self, lesson) -> Optional[str]:
+    def show_level_selector(self, lesson) -> str | None:
         """Show level selector for a lesson.
 
         Args:
@@ -927,7 +929,7 @@ class UI:
 
     def prompt_duration_change(
         self, current_duration: int, calculated_duration: int
-    ) -> Optional[int]:
+    ) -> int | None:
         """Prompt user to change recording duration.
 
         Args:
@@ -1086,7 +1088,7 @@ class UI:
             )
         )
 
-    def show_practice_actions(self, original_text: Optional[str] = None) -> str:
+    def show_practice_actions(self, original_text: str | None = None) -> str:
         """Show practice session action prompts.
 
         Args:
@@ -1125,7 +1127,8 @@ class UI:
                     self.console.print(
                         f"[{COLOR_SUCCESS}]{get_text('copied', lang)}[/{COLOR_SUCCESS}]"
                     )
-                except Exception:
+                # Clipboard failure must leave the practice results menu usable.
+                except Exception:  # noqa: BLE001
                     self.console.print(
                         f"[{COLOR_ERROR}]Error: Clipboard not available. "
                         f"Install 'wl-clipboard' (Wayland) or 'xclip' (X11).[/]"
@@ -1246,7 +1249,9 @@ class UI:
         finally:
             self._redraw_fn = None
 
-    def show_paragraph_actions(self, original_text: Optional[str] = None) -> None:
+    _copy_original_text: str | None
+
+    def show_paragraph_actions(self, original_text: str | None = None) -> None:
         """Show actions after recording a paragraph (not the last one)."""
         lang = self.config.ui_language
         show_copy = bool(original_text)
@@ -1270,7 +1275,7 @@ class UI:
         else:
             self._copy_original_text = None
 
-    def show_last_paragraph_actions(self, original_text: Optional[str] = None) -> None:
+    def show_last_paragraph_actions(self, original_text: str | None = None) -> None:
         """Show actions after recording the last paragraph."""
         lang = self.config.ui_language
         show_copy = bool(original_text)

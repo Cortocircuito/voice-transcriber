@@ -78,11 +78,11 @@ class DictationManager:
 
             self.ui.show_transcribing()
 
-            segments_displayed = []
+            segments_displayed: list[str] = []
 
-            def on_segment(text: str):
-                segments_displayed.append(text)
-                self.ui.show_segment(text, len(segments_displayed))
+            def on_segment(text: str, segments: list[str] = segments_displayed) -> None:
+                segments.append(text)
+                self.ui.show_segment(text, len(segments))
 
             success, text = self.transcriber.transcribe_streaming(
                 audio_path, self.config, on_segment=on_segment
@@ -222,18 +222,18 @@ class DictationManager:
             return Group(progress, level_display)
 
         start_time = time.monotonic()
-        with self.ui.recording_stop_listener() as stop_requested:
-            with Live(
-                generate_display(), refresh_per_second=10, console=console
-            ) as live:
-                while True:
-                    elapsed = time.monotonic() - start_time
-                    if elapsed >= duration:
-                        return duration
-                    if stop_requested():
-                        return max(1, ceil(elapsed))
-                    live.update(generate_display())
-                    time.sleep(0.1)
+        with (
+            self.ui.recording_stop_listener() as stop_requested,
+            Live(generate_display(), refresh_per_second=10, console=console) as live,
+        ):
+            while True:
+                elapsed = time.monotonic() - start_time
+                if elapsed >= duration:
+                    return duration
+                if stop_requested():
+                    return max(1, ceil(elapsed))
+                live.update(generate_display())
+                time.sleep(0.1)
 
     def _format_level_bar(self, level: float, width: int = 20) -> str:
         """Format audio level as a visual bar."""
@@ -246,7 +246,7 @@ class DictationManager:
         paragraphs = re.split(r"\n\n+", text)
 
         pages = []
-        current_page = []
+        current_page: list[str] = []
         current_words = 0
 
         for para in paragraphs:

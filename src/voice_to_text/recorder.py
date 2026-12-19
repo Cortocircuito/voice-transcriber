@@ -7,7 +7,8 @@ import subprocess
 import tempfile
 import threading
 import time
-from typing import BinaryIO, List, Optional, Tuple
+from contextlib import ExitStack
+from typing import BinaryIO
 
 from .config import CHANNELS, SAMPLE_RATE
 
@@ -17,30 +18,22 @@ logger = logging.getLogger(__name__)
 class RecorderError(Exception):
     """Base exception for recorder errors."""
 
-    pass
-
 
 class ArecordNotFoundError(RecorderError):
     """Raised when arecord command is not available."""
-
-    pass
 
 
 class MicrophonePermissionError(RecorderError):
     """Raised when microphone permission is denied."""
 
-    pass
-
 
 class MicrophoneNotFoundError(RecorderError):
     """Raised when no microphone is found."""
 
-    pass
 
-
-def detect_audio_devices() -> List[str]:
+def detect_audio_devices() -> list[str]:
     """Detect available audio recording devices using ALSA."""
-    devices: List[str] = []
+    devices: list[str] = []
 
     if not shutil.which("arecord"):
         return devices
@@ -48,6 +41,7 @@ def detect_audio_devices() -> List[str]:
     try:
         result = subprocess.run(
             ["arecord", "-l"],
+            check=False,
             capture_output=True,
             text=True,
             timeout=5,
@@ -63,13 +57,14 @@ def detect_audio_devices() -> List[str]:
                         )
                         if card_num:
                             devices.append(f"hw:{card_num},0")
-    except Exception as e:
+    # Device discovery is best-effort, including subprocess output parsing.
+    except Exception as e:  # noqa: BLE001
         logger.debug(f"Error detecting audio devices: {e}")
 
     return devices
 
 
-def find_working_microphone() -> Optional[str]:
+def find_working_microphone() -> str | None:
     """Find the first working microphone device."""
     devices = detect_audio_devices()
 
@@ -90,12 +85,14 @@ def find_working_microphone() -> Optional[str]:
                     "1",
                     "/dev/null",
                 ],
+                check=False,
                 capture_output=True,
                 timeout=2,
             )
             if result.returncode == 0:
                 return device
-        except Exception as e:
+        # A probe failure must not prevent trying other devices.
+        except Exception as e:  # noqa: BLE001
             logger.debug(f"Error testing device {device}: {e}")
             continue
 
@@ -115,31 +112,34 @@ def find_working_microphone() -> Optional[str]:
                 "1",
                 "/dev/null",
             ],
+            check=False,
             capture_output=True,
             timeout=2,
         )
         if result.returncode == 0:
             return "default"
-    except Exception as e:
+    # A failed default probe reports that no working microphone was found.
+    except Exception as e:  # noqa: BLE001
         logger.debug(f"Error testing default device: {e}")
 
     return None
 
 
 class Recorder:
-    def __init__(self, device: Optional[str] = None):
+    def __init__(self, device: str | None = None):
         if device is None:
             device = find_working_microphone() or "default"
         self.device = device
         self._interrupted = False
-        self._process: Optional[subprocess.Popen] = None
-        self._audio_path: Optional[str] = None
-        self._level_monitor_thread: Optional[threading.Thread] = None
+        self._process: subprocess.Popen | None = None
+        self._audio_path: str | None = None
+        self._level_monitor_thread: threading.Thread | None = None
         self._current_level: float = 0.0
         self._monitoring: bool = False
         self._draining_audio: bool = False
-        self._audio_file_handle: Optional[BinaryIO] = None
-        self._finalization_succeeded: Optional[bool] = None
+        self._audio_file_handle: BinaryIO | None = None
+        self._audio_file_stack: ExitStack | None = None
+        self._finalization_succeeded: bool | None = None
         self._reader_succeeded: bool = True
         self._discard_after_reader: bool = False
 
@@ -147,7 +147,7 @@ class Recorder:
         """Check if arecord command is available."""
         return shutil.which("arecord") is not None
 
-    def check_microphone(self) -> Tuple[bool, Optional[float]]:
+    def check_microphone(self) -> tuple[bool, float | None]:
         """Check if microphone is available and return (success, level)."""
         if not self.check_arecord_available():
             return False, None
@@ -168,6 +168,7 @@ class Recorder:
                     "1",
                     "/dev/null",
                 ],
+                check=False,
                 capture_output=True,
                 timeout=2,
             )
@@ -181,11 +182,12 @@ class Recorder:
             return False, None
         except PermissionError:
             return False, None
-        except Exception as e:
+        # Any unexpected probe failure is reported as an unavailable microphone.
+        except Exception as e:  # noqa: BLE001
             logger.debug(f"Error checking microphone: {e}")
         return False, None
 
-    def validate_prerecording(self, test_duration: int = 2) -> Tuple[bool, str]:
+    def validate_prerecording(self, test_duration: int = 2) -> tuple[bool, str]:
         """Validate microphone works before starting a long recording.
 
         Args:
@@ -249,15 +251,17 @@ class Recorder:
             return False, "Recording test timed out"
         except PermissionError:
             return False, "Permission denied"
-        except Exception as e:
+        # Keep unexpected validation failures in the (success, message) result.
+        except Exception as e:  # noqa: BLE001
             return False, f"Validation error: {e}"
         finally:
             try:
                 os.unlink(test_file)
-            except Exception as e:
+            # Temporary-file cleanup must not replace the validation result.
+            except Exception as e:  # noqa: BLE001
                 logger.debug(f"Error cleaning up test file: {e}")
 
-    def start_recording(self) -> Optional[str]:
+    def start_recording(self) -> str | None:
         """Start recording and return audio path."""
         if not self.check_arecord_available():
             raise ArecordNotFoundError(
@@ -293,7 +297,10 @@ class Recorder:
                 stderr=subprocess.DEVNULL,
             )
             self._audio_path = audio_path
-            self._audio_file_handle = open(audio_path, "wb")
+            # The audio reader/stop path owns the WAV file after startup.
+            with ExitStack() as stack:
+                self._audio_file_handle = stack.enter_context(open(audio_path, "wb"))
+                self._audio_file_stack = stack.pop_all()
 
             self._write_wav_header(self._audio_file_handle)
 
@@ -389,7 +396,8 @@ class Recorder:
                     if samples:
                         max_sample = max(abs(s) for s in samples)
                         self._current_level = min(1.0, max_sample / 32768.0)
-        except Exception as e:
+        # Mark any reader failure so partial audio cannot be transcribed.
+        except Exception as e:  # noqa: BLE001
             logger.debug(f"Error reading audio stream: {e}")
             self._reader_succeeded = False
         finally:
@@ -410,6 +418,8 @@ class Recorder:
         """Update and close the WAV file after its reader has stopped."""
         audio_file = self._audio_file_handle
         self._audio_file_handle = None
+        audio_file_stack = self._audio_file_stack
+        self._audio_file_stack = None
         if not audio_file:
             return True
 
@@ -422,7 +432,10 @@ class Recorder:
             success = False
         finally:
             try:
-                audio_file.close()
+                if audio_file_stack is None:
+                    audio_file.close()
+                else:
+                    audio_file_stack.close()
             except OSError as e:
                 logger.warning("Failed to close recording file: %s", e)
                 success = False
@@ -463,7 +476,7 @@ class Recorder:
         self._level_monitor_thread = None
         return True
 
-    def _stop_process(self) -> Optional[subprocess.Popen]:
+    def _stop_process(self) -> subprocess.Popen | None:
         """Stop arecord without allowing a stuck process to block shutdown."""
         process = self._process
 
@@ -489,7 +502,8 @@ class Recorder:
         try:
             if not self.stop_recording():
                 return
-        except Exception as e:
+        # If stopping raises, still attempt to discard partial audio.
+        except Exception as e:  # noqa: BLE001
             logger.warning("Failed to stop partial recording %s: %s", audio_path, e)
         if self._audio_path == audio_path:
             self._remove_audio_file()
@@ -533,7 +547,7 @@ class Recorder:
 
     def record(
         self, duration: int, progress_callback=None, validate_mic: bool = True
-    ) -> Optional[str]:
+    ) -> str | None:
         """Record audio for specified duration with optional progress callback.
 
         Args:
@@ -548,11 +562,10 @@ class Recorder:
 
         self._interrupted = False
 
-        if duration > MAX_DURATION:
-            duration = MAX_DURATION
+        duration = min(duration, MAX_DURATION)
 
         if duration > 10 and validate_mic:
-            valid, message = self.validate_prerecording(test_duration=2)
+            valid, _message = self.validate_prerecording(test_duration=2)
             if not valid:
                 return None
 
@@ -592,7 +605,8 @@ class Recorder:
 
             return audio_path
 
-        except Exception as e:
+        # Stop and report failure even if an injected progress callback raises.
+        except Exception as e:  # noqa: BLE001
             logger.debug(f"Error during recording: {e}")
             self.stop_recording()
             return None
