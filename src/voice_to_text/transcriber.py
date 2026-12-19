@@ -1,7 +1,8 @@
 """Audio transcription functionality."""
 
 import os
-from typing import Callable, Optional, Tuple
+from collections.abc import Callable
+from contextlib import suppress
 
 from faster_whisper import WhisperModel  # type: ignore[import-untyped]
 from rich.console import Console
@@ -19,39 +20,31 @@ _default_console = Console()
 class TranscriberError(Exception):
     """Base exception for transcriber errors."""
 
-    pass
-
 
 class ModelDownloadError(TranscriberError):
     """Raised when model download fails."""
-
-    pass
 
 
 class ModelLoadError(TranscriberError):
     """Raised when model fails to load."""
 
-    pass
-
 
 class TranscriptionError(TranscriberError):
     """Raised when transcription fails."""
-
-    pass
 
 
 class Transcriber:
     def __init__(
         self,
-        model_size: Optional[str] = None,
+        model_size: str | None = None,
         device: str = "cpu",
         compute_type: str = "int8",
-        console: Optional[Console] = None,
+        console: Console | None = None,
     ):
         self._model_size = model_size
         self.device = device
         self.compute_type = compute_type
-        self._model: Optional[WhisperModel] = None
+        self._model: WhisperModel | None = None
         self.console = console or _default_console
 
     def _print_error(self, message: str) -> None:
@@ -107,7 +100,7 @@ class Transcriber:
             )
         return self._model
 
-    def transcribe(self, audio_path: str, config: Config) -> Tuple[bool, str]:
+    def transcribe(self, audio_path: str, config: Config) -> tuple[bool, str]:
         """Transcribe audio file. Returns (success, text)."""
         return self.transcribe_streaming(audio_path, config)
 
@@ -115,8 +108,8 @@ class Transcriber:
         self,
         audio_path: str,
         config: Config,
-        on_segment: Optional[Callable[[str], None]] = None,
-    ) -> Tuple[bool, str]:
+        on_segment: Callable[[str], None] | None = None,
+    ) -> tuple[bool, str]:
         """Transcribe audio file with optional streaming callback.
 
         Args:
@@ -138,7 +131,9 @@ class Transcriber:
             return False, ""
 
         try:
-            segments, info = self.model.transcribe(audio_path, language=config.language)
+            segments, _info = self.model.transcribe(
+                audio_path, language=config.language
+            )
 
             text_parts = []
             for segment in segments:
@@ -162,16 +157,16 @@ class Transcriber:
             else:
                 self._print_error(f"{get_text('transcription_os_error', lang)}: {e}")
             return False, ""
-        except Exception as e:
+        # A backend or segment callback failure uses the transcription fallback.
+        except Exception as e:  # noqa: BLE001
             self._print_error(f"{get_text('transcribe_error', lang)}: {e}")
             return False, ""
         finally:
-            try:
+            # Cleanup must not replace the transcription result or error.
+            with suppress(Exception):
                 os.unlink(audio_path)
-            except Exception:
-                pass
 
-    def load_model(self) -> Tuple[bool, str]:
+    def load_model(self) -> tuple[bool, str]:
         """Pre-load the model. Returns (success, message)."""
         try:
             _ = self.model
@@ -180,5 +175,6 @@ class Transcriber:
             return False, f"Download failed: {e}"
         except ModelLoadError as e:
             return False, f"Load failed: {e}"
-        except Exception as e:
+        # The model-loading API reports unexpected failures in its result.
+        except Exception as e:  # noqa: BLE001
             return False, f"Error: {e}"

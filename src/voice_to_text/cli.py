@@ -5,7 +5,7 @@ import atexit
 import logging
 import signal
 import sys
-from typing import Callable, Optional
+from collections.abc import Callable
 
 from .config import (
     MAX_DURATION,
@@ -39,7 +39,7 @@ def _set_quiet_mode(quiet: bool) -> None:
 class CLI:
     _quiet_mode = False
 
-    def __init__(self, config: Optional[Config] = None):
+    def __init__(self, config: Config | None = None):
         self.config = config or Config()
         self._cleaned_up = False
         self.recorder = Recorder(self.config.recording_device)
@@ -95,12 +95,14 @@ class CLI:
         # keep the interpreter alive at exit.
         try:
             self.recorder.stop_recording()
-        except Exception as e:
+        # A recorder failure must not prevent the rest of shutdown.
+        except Exception as e:  # noqa: BLE001
             logging.getLogger(__name__).warning("Failed to stop recorder: %s", e)
 
         try:
             self.lesson_manager.shutdown()
-        except Exception as e:
+        # A lesson worker failure must not prevent saving history.
+        except Exception as e:  # noqa: BLE001
             logging.getLogger(__name__).warning("Failed to stop lesson manager: %s", e)
 
         try:
@@ -110,7 +112,8 @@ class CLI:
                     f"\n[dim]{get_text('history_saved', self.config.ui_language)}...[/dim]"
                 )
             self.history.save()
-        except Exception as e:
+        # History or console failures must not abort shutdown.
+        except Exception as e:  # noqa: BLE001
             logging.getLogger(__name__).warning("Failed to save history: %s", e)
 
     def _signal_handler(self, signum, frame):

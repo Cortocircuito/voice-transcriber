@@ -3,7 +3,6 @@
 import logging
 import math
 import re
-from typing import Optional
 
 from .comparison import TextComparator
 from .config import Config
@@ -38,7 +37,7 @@ class PracticeManager:
         self.lesson_manager = lesson_manager
         self.comparator = TextComparator()
 
-    def run(self, lessons: Optional[list[Lesson]] = None) -> None:
+    def run(self, lessons: list[Lesson] | None = None) -> None:
         """Run the lesson practice mode.
 
         Args:
@@ -138,10 +137,7 @@ class PracticeManager:
                     break
                 elif action == "retry":
                     continue
-                elif action == "main_menu":
-                    logging.getLogger(LESSONS_LOGGER).setLevel(logging.WARNING)
-                    return
-                elif action == "exit":
+                elif action == "main_menu" or action == "exit":
                     logging.getLogger(LESSONS_LOGGER).setLevel(logging.WARNING)
                     return
 
@@ -361,9 +357,7 @@ class PracticeManager:
 
             if action == "r":
                 return "retry"
-            elif action == "n":
-                return "next"
-            elif action == "f":
+            elif action == "n" or action == "f":
                 return "next"
             elif action == "s":
                 return "exit"
@@ -426,16 +420,16 @@ class PracticeManager:
             return Group(progress, level_display)
 
         start_time = time.monotonic()
-        with self.ui.recording_stop_listener() as stop_requested:
-            with Live(
-                generate_display(), refresh_per_second=10, console=console
-            ) as live:
-                while True:
-                    elapsed = time.monotonic() - start_time
-                    if elapsed >= duration:
-                        return duration
-                    if stop_requested():
-                        return max(1, math.ceil(elapsed))
-                    progress.update(task, completed=int(elapsed))
-                    live.update(generate_display())
-                    time.sleep(0.1)
+        with (
+            self.ui.recording_stop_listener() as stop_requested,
+            Live(generate_display(), refresh_per_second=10, console=console) as live,
+        ):
+            while True:
+                elapsed = time.monotonic() - start_time
+                if elapsed >= duration:
+                    return duration
+                if stop_requested():
+                    return max(1, math.ceil(elapsed))
+                progress.update(task, completed=int(elapsed))
+                live.update(generate_display())
+                time.sleep(0.1)
