@@ -4,6 +4,7 @@ import io
 import subprocess
 import threading
 import time
+from collections.abc import Iterator
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -55,6 +56,14 @@ class TestConfig:
 
 
 class TestRecorder:
+    @pytest.fixture(autouse=True)
+    def _mock_arecord_available(self) -> Iterator[None]:
+        # The recording subprocesses are mocked; do not require the real binary.
+        with patch(
+            "voice_to_text.recorder.shutil.which", return_value="/usr/bin/arecord"
+        ):
+            yield
+
     @patch("voice_to_text.recorder.find_working_microphone")
     def test_init_default_device(self, mock_find):
         mock_find.return_value = "default"
@@ -92,6 +101,7 @@ class TestRecorder:
 
         assert success is False
         assert level is None
+        mock_run.assert_called_once()
 
     @patch("voice_to_text.recorder.subprocess.Popen")
     def test_start_recording(self, mock_popen):
@@ -105,7 +115,7 @@ class TestRecorder:
         assert result.endswith(".wav")
 
     def test_interrupt(self):
-        recorder = Recorder()
+        recorder = Recorder(device="default")
         recorder._interrupted = False
         recorder.interrupt()
         assert recorder._interrupted is True
@@ -166,7 +176,7 @@ class TestRecorder:
         recorder = Recorder(device="default")
         success, message = recorder.validate_prerecording(test_duration=1)
 
-        assert success is False
+        assert (success, message) == (False, "Permission denied")
 
     @patch("voice_to_text.recorder.find_working_microphone")
     @patch.object(Recorder, "validate_prerecording")
@@ -411,29 +421,30 @@ class TestRecorderErrorHandling:
     @patch("voice_to_text.recorder.shutil.which")
     def test_check_arecord_available_true(self, mock_which):
         mock_which.return_value = "/usr/bin/arecord"
-        recorder = Recorder()
+        recorder = Recorder(device="default")
         assert recorder.check_arecord_available() is True
 
     @patch("voice_to_text.recorder.shutil.which")
     def test_check_arecord_available_false(self, mock_which):
         mock_which.return_value = None
-        recorder = Recorder()
+        recorder = Recorder(device="default")
         assert recorder.check_arecord_available() is False
 
     @patch("voice_to_text.recorder.subprocess.Popen")
     @patch("voice_to_text.recorder.shutil.which")
     def test_start_recording_arecord_not_found(self, mock_which, mock_popen):
         mock_which.return_value = None
-        recorder = Recorder()
-        with pytest.raises(ArecordNotFoundError):
+        recorder = Recorder(device="default")
+        with pytest.raises(ArecordNotFoundError, match="arecord not found"):
             recorder.start_recording()
+        mock_popen.assert_not_called()
 
     @patch("voice_to_text.recorder.subprocess.Popen")
     @patch("voice_to_text.recorder.shutil.which")
     def test_start_recording_device_not_found(self, mock_which, mock_popen):
         mock_which.return_value = "/usr/bin/arecord"
         mock_popen.side_effect = FileNotFoundError("Device not found")
-        recorder = Recorder()
+        recorder = Recorder(device="default")
         with pytest.raises(MicrophoneNotFoundError):
             recorder.start_recording()
 
@@ -442,7 +453,7 @@ class TestRecorderErrorHandling:
     def test_start_recording_permission_denied(self, mock_which, mock_popen):
         mock_which.return_value = "/usr/bin/arecord"
         mock_popen.side_effect = PermissionError("Permission denied")
-        recorder = Recorder()
+        recorder = Recorder(device="default")
         with pytest.raises(MicrophonePermissionError):
             recorder.start_recording()
 
