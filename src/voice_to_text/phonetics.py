@@ -1,16 +1,15 @@
 """Phonetic transcription module using IPA."""
 
 import logging
-from typing import Optional
+from typing import cast
 
-import eng_to_ipa as ipa
+import eng_to_ipa as ipa  # type: ignore[import-untyped]
 
 logger = logging.getLogger(__name__)
 
 
 class PhoneticsError(Exception):
     """Base exception for phonetics errors."""
-    pass
 
 
 def get_ipa(text: str) -> str:
@@ -25,11 +24,10 @@ def get_ipa(text: str) -> str:
     if not text:
         return ""
 
-    result = ipa.convert(text)
-    return result
+    return cast(str, ipa.convert(text))
 
 
-def get_word_ipa(word: str) -> Optional[str]:
+def get_word_ipa(word: str) -> str | None:
     """Get IPA transcription for a single word.
 
     Args:
@@ -45,7 +43,7 @@ def get_word_ipa(word: str) -> Optional[str]:
     if not word:
         return None
 
-    result = ipa.convert(word)
+    result = cast(str, ipa.convert(word))
 
     if "*" in result:
         return None
@@ -53,26 +51,27 @@ def get_word_ipa(word: str) -> Optional[str]:
     return result
 
 
-def get_syllable_count(word: str) -> int:
-    """Get the number of syllables in a word.
+def get_syllable_count(word: str) -> int | list[int]:
+    """Get the number of syllables in one or more words.
 
     Args:
-        word: English word
+        word: English word or phrase.
 
     Returns:
-        Number of syllables (0 if word not found)
+        A count for one word, or counts per word for a phrase; 0 on failure.
     """
     if not word:
         return 0
 
     try:
-        syllables = ipa.syllable_count(word)
+        syllables = cast(int | list[int], ipa.syllable_count(word))
         return syllables if syllables else 0
-    except Exception:
+    # Preserve the zero-syllable fallback on any dictionary backend error.
+    except Exception:  # noqa: BLE001
         return 0
 
 
-def get_words_phonetics(words: list[str]) -> list[tuple[str, Optional[str]]]:
+def get_words_phonetics(words: list[str]) -> list[tuple[str, str | None]]:
     """Get IPA phonetics for a list of words, preserving order.
 
     Args:
@@ -81,7 +80,7 @@ def get_words_phonetics(words: list[str]) -> list[tuple[str, Optional[str]]]:
     Returns:
         List of tuples (word, ipa) where ipa is None if not found in dictionary
     """
-    result: list[tuple[str, Optional[str]]] = []
+    result: list[tuple[str, str | None]] = []
 
     for word in words:
         word_clean = word.strip()
@@ -89,7 +88,7 @@ def get_words_phonetics(words: list[str]) -> list[tuple[str, Optional[str]]]:
             continue
 
         word_lower = word_clean.lower()
-        ipa_result = ipa.convert(word_lower)
+        ipa_result = cast(str, ipa.convert(word_lower))
 
         if "*" in ipa_result:
             result.append((word_clean, None))
