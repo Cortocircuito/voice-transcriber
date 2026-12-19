@@ -3,22 +3,22 @@
 import json
 import logging
 import os
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Dict, Iterable, Optional, Tuple, cast
+from typing import cast
 
+from . import constants as _constants
 from .constants import (
     COMPARISON_METHODS,
     CONFIG_FILE_NAME,
-    DEFAULT_COMPARISON_METHOD as CONSTANTS_DEFAULT_COMPARISON_METHOD,
-    MAX_DURATION as CONSTANTS_MAX_DURATION,
     MAX_READING_SPEED,
-    MIN_DURATION as CONSTANTS_MIN_DURATION,
     MIN_READING_SPEED,
-    WORDS_PER_MINUTE,
-    WORDS_PER_PAGE_MAX,
-    WORDS_PER_PAGE_MIN,
 )
+
+CONSTANTS_DEFAULT_COMPARISON_METHOD = _constants.DEFAULT_COMPARISON_METHOD
+CONSTANTS_MAX_DURATION = _constants.MAX_DURATION
+CONSTANTS_MIN_DURATION = _constants.MIN_DURATION
 
 logger = logging.getLogger(__name__)
 
@@ -36,14 +36,14 @@ def get_config_file_path() -> Path:
     return get_xdg_config_dir() / CONFIG_FILE_NAME
 
 
-SUPPORTED_LANGUAGES: Dict[str, Tuple[str, str]] = {
+SUPPORTED_LANGUAGES: dict[str, tuple[str, str]] = {
     "1": ("en", "English"),
     "2": ("es", "Spanish"),
     "3": ("fr", "French"),
     "4": ("de", "German"),
 }
 
-SUPPORTED_MODELS: Dict[str, Tuple[str, str]] = {
+SUPPORTED_MODELS: dict[str, tuple[str, str]] = {
     "1": ("tiny", "≈75MB"),
     "2": ("base", "≈150MB"),
     "3": ("small", "≈500MB"),
@@ -65,12 +65,12 @@ SAMPLE_RATE = 16000
 CHANNELS = 1
 MIN_DURATION = CONSTANTS_MIN_DURATION
 MAX_DURATION = CONSTANTS_MAX_DURATION
-DEFAULT_DEVICE: Optional[str] = None
+DEFAULT_DEVICE: str | None = None
 DEFAULT_LEVEL_REFRESH_RATE = 0.1
 
-WORDS_PER_MINUTE = WORDS_PER_MINUTE
-WORDS_PER_PAGE_MIN = WORDS_PER_PAGE_MIN
-WORDS_PER_PAGE_MAX = WORDS_PER_PAGE_MAX
+WORDS_PER_MINUTE = _constants.WORDS_PER_MINUTE
+WORDS_PER_PAGE_MIN = _constants.WORDS_PER_PAGE_MIN
+WORDS_PER_PAGE_MAX = _constants.WORDS_PER_PAGE_MAX
 
 
 @dataclass
@@ -78,7 +78,7 @@ class Config:
     duration: int = DEFAULT_DURATION
     language: str = DEFAULT_LANGUAGE
     ui_language: str = DEFAULT_UI_LANGUAGE
-    recording_device: Optional[str] = DEFAULT_DEVICE
+    recording_device: str | None = DEFAULT_DEVICE
     model_size: str = DEFAULT_MODEL_SIZE
     words_per_minute: int = DEFAULT_READING_SPEED
     comparison_method: str = DEFAULT_COMPARISON_METHOD
@@ -99,7 +99,7 @@ class Config:
         return self.language
 
     def get_model_label(self) -> str:
-        for code, (model, size) in SUPPORTED_MODELS.items():
+        for model, size in SUPPORTED_MODELS.values():
             if model == self.model_size:
                 return f"{model} ({size})"
         return self.model_size
@@ -145,7 +145,7 @@ class Config:
         return default
 
     @classmethod
-    def load_from_file(cls, path: Optional[Path] = None) -> "Config":
+    def load_from_file(cls, path: Path | None = None) -> "Config":
         """Load config from JSON file.
 
         Values are validated field by field; anything missing or invalid
@@ -208,11 +208,11 @@ class Config:
                     )
 
             return config
-        except (json.JSONDecodeError, IOError) as e:
+        except (OSError, json.JSONDecodeError) as e:
             logger.warning(f"Failed to load config from {path}: {e}")
             return cls()
 
-    def save_to_file(self, path: Optional[Path] = None) -> bool:
+    def save_to_file(self, path: Path | None = None) -> bool:
         """Save config to JSON file.
 
         Args:
@@ -238,6 +238,6 @@ class Config:
             with open(path, "w", encoding="utf-8") as f:
                 json.dump(data, f, indent=2)
             return True
-        except IOError as e:
+        except OSError as e:
             logger.error(f"Failed to save config to {path}: {e}")
             return False

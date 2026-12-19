@@ -11,27 +11,27 @@ logging.basicConfig(
     stream=sys.stderr,
 )
 
-from .cli import CLI, main  # noqa: E402
-from .config import Config  # noqa: E402
-from .configurator import ConfigManager  # noqa: E402
-from .dictation import DictationManager  # noqa: E402
-from .i18n import get_text, get_language_label  # noqa: E402
-from .practice import PracticeManager  # noqa: E402
-from .recorder import Recorder  # noqa: E402
-from .transcriber import Transcriber  # noqa: E402
-from .ui import UI  # noqa: E402
+from .cli import CLI, main
+from .config import Config
+from .configurator import ConfigManager
+from .dictation import DictationManager
+from .i18n import get_language_label, get_text
+from .practice import PracticeManager
+from .recorder import Recorder
+from .transcriber import Transcriber
+from .ui import UI
 
 __all__ = [
     "CLI",
+    "UI",
     "Config",
     "ConfigManager",
     "DictationManager",
     "PracticeManager",
     "Recorder",
     "Transcriber",
-    "UI",
-    "main",
-    "get_text",
-    "get_language_label",
     "__version__",
+    "get_language_label",
+    "get_text",
+    "main",
 ]

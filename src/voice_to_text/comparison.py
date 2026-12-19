@@ -3,7 +3,7 @@
 import difflib
 import re
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, ClassVar
 
 from .constants import COMPARISON_WINDOW_SIZE, DEFAULT_COMPARISON_METHOD
 from .i18n import get_text
@@ -117,7 +117,7 @@ class TextComparator:
     """Compares original text with transcription."""
 
     # Phonetic groups: letters that sound similar in English
-    PHONETIC_GROUPS = {
+    PHONETIC_GROUPS: ClassVar[dict[str, str]] = {
         "b": "B",
         "f": "F",
         "p": "P",
@@ -139,7 +139,7 @@ class TextComparator:
         "w": "W",
         "h": "W",  # w and h are silent or semivowels
     }
-    VOWELS = set("aeiouy")
+    VOWELS: ClassVar[set[str]] = set("aeiouy")
 
     @staticmethod
     def get_phonetic_code(word: str) -> str:

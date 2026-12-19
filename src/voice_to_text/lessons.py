@@ -5,13 +5,14 @@ import logging
 import os
 import re
 from concurrent.futures import Future, ThreadPoolExecutor
+from contextlib import suppress
 from dataclasses import asdict, dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Optional, cast
+from typing import Any, cast
 from urllib.parse import urljoin
 
-from scrapesome import sync_scraper
+from scrapesome import sync_scraper  # type: ignore[import-untyped]
 
 logger = logging.getLogger(__name__)
 
@@ -30,13 +31,9 @@ BIBLIOGRAPHIC_CITATION_PATTERN = re.compile(
 class LessonError(Exception):
     """Base exception for lesson errors."""
 
-    pass
-
 
 class NetworkError(LessonError):
     """Raised when network request fails."""
-
-    pass
 
 
 def get_lessons_cache_dir() -> Path:
@@ -60,7 +57,7 @@ class Lesson:
     level_urls: dict[str, str]
     paragraphs: dict[str, list[str]]
 
-    def get_text(self, level: str) -> Optional[str]:
+    def get_text(self, level: str) -> str | None:
         """Get the text for a specific level."""
         return self.texts.get(level)
 
@@ -68,7 +65,7 @@ class Lesson:
         """Get paragraphs for a specific level."""
         return self.paragraphs.get(level, [])
 
-    def get_level_url(self, level: str) -> Optional[str]:
+    def get_level_url(self, level: str) -> str | None:
         """Get the URL for a specific level."""
         return self.level_urls.get(level)
 
@@ -98,7 +95,7 @@ class LessonManager:
         self._cache_dir = get_lessons_cache_dir()
         self._index_file = self._cache_dir / "index.json"
         self._cache: dict[str, Lesson] = {}
-        self._preload_future: Optional[Future] = None
+        self._preload_future: Future | None = None
         self._executor = ThreadPoolExecutor(max_workers=1)
         self._preload_complete: bool = False
         self._preload_succeeded: bool = False
@@ -283,7 +280,7 @@ class LessonManager:
         for line in lines:
             line = line.strip()
 
-            if line.startswith("#") or line.startswith("["):
+            if line.startswith(("#", "[")):
                 continue
 
             line = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", line)
@@ -314,15 +311,11 @@ class LessonManager:
             if any(skip in text_lower for skip in skip_patterns):
                 continue
 
-            if text_lower.startswith("what do you") or text_lower.startswith("how "):
+            if text_lower.startswith(("what do you", "how ")):
                 continue
-            if text_lower.startswith("spend one minute") or text_lower.startswith(
-                "complete this"
-            ):
+            if text_lower.startswith(("spend one minute", "complete this")):
                 continue
-            if text_lower.startswith("who would you") or text_lower.startswith(
-                "to what degree"
-            ):
+            if text_lower.startswith(("who would you", "to what degree")):
                 continue
 
             normalized = " ".join(line.split()[:10])
@@ -365,7 +358,7 @@ class LessonManager:
         for block in blocks:
             block = block.strip()
 
-            if block.startswith("#") or block.startswith("["):
+            if block.startswith(("#", "[")):
                 continue
 
             text = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", block)
@@ -560,7 +553,8 @@ class LessonManager:
                 except NetworkError as e:
                     logger.warning(f"Failed to fetch lesson: {e}")
                     continue
-                except Exception as e:
+                # One failed lesson must not discard the rest of the batch.
+                except Exception as e:  # noqa: BLE001
                     logger.warning(f"Error processing lesson: {e}")
                     continue
 
@@ -616,7 +610,8 @@ class LessonManager:
             logger.debug(f"Cached {len(lessons)} lessons")
             return True
 
-        except Exception as e:
+        # Saving the cache is best-effort, including serialization.
+        except Exception as e:  # noqa: BLE001
             logger.error(f"Failed to save cache: {e}")
             return False
 
@@ -645,7 +640,8 @@ class LessonManager:
 
             return lessons
 
-        except Exception as e:
+        # An unusable cache is treated as empty regardless of the failure.
+        except Exception as e:  # noqa: BLE001
             logger.error(f"Failed to load cache: {e}")
             return []
 
@@ -670,7 +666,8 @@ class LessonManager:
             cache_time = datetime.fromisoformat(timestamp)
             age_hours = (datetime.now() - cache_time).total_seconds() / 3600
             return age_hours > 24
-        except Exception:
+        # Unreadable cache metadata cannot establish that the cache expired.
+        except Exception:  # noqa: BLE001
             return False
 
     def get_stale_cached_lessons(self) -> list[Lesson]:
@@ -690,7 +687,8 @@ class LessonManager:
                 lessons.append(lesson)
                 self._cache[lesson.url] = lesson
             return lessons
-        except Exception as e:
+        # An unusable stale cache must not break offline access.
+        except Exception as e:  # noqa: BLE001
             logger.error(f"Failed to load stale cache: {e}")
             return []
 
@@ -701,7 +699,8 @@ class LessonManager:
                 self._index_file.unlink()
             self._cache.clear()
             return True
-        except Exception as e:
+        # Cache removal reports failure rather than interrupting the UI.
+        except Exception as e:  # noqa: BLE001
             logger.error(f"Failed to clear cache: {e}")
             return False
 
@@ -720,7 +719,8 @@ class LessonManager:
             self._preload_complete = True
             self._preload_succeeded = len(lessons) > 0
             return lessons
-        except Exception as e:
+        # Record any worker failure for the foreground fallback.
+        except Exception as e:  # noqa: BLE001
             logger.error(f"Preload failed: {e}")
             self._preload_complete = True
             self._preload_succeeded = False
@@ -739,11 +739,10 @@ class LessonManager:
     def get_preloaded_lessons(self) -> list[Lesson]:
         """Get lessons, waiting for preload if necessary."""
         if self._preload_future is not None:
-            try:
+            # If the worker fails or times out, try the on-disk cache instead.
+            with suppress(Exception):
                 result = self._preload_future.result(timeout=30)
                 return cast(list[Lesson], result)
-            except Exception:
-                pass
         return self._load_cache()
 
     def shutdown(self) -> None:
